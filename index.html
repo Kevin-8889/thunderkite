@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>雷鳶：峽谷突擊</title>
+<meta name="claude:search" content="一款原創的 3D 直升機飛行射擊遊戲，全程用滑鼠操控：移動滑鼠轉向與爬升，左鍵機砲、右鍵追蹤飛彈、滾輪控制油門。玩家駕駛沙色攻擊直升機「雷鳶」，在黃昏的沙漠峽谷中摧毀雷達站、防空砲塔與無人機，一波比一波難。類似街機風格的直升機模擬飛行與空戰射擊遊戲。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--deep:#2a1412;--sand:#e9c48a;--teal:#38c6c9;--red:#ff4a2e;--ink:#fff6ea;--panel:rgba(30,12,10,.62)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--deep);color:var(--ink);font:16px/1.5 'Noto Sans TC',system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+body.playing #c{cursor:none}
+#xh{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none;z-index:5}
+#lock{position:fixed;left:0;top:0;width:64px;height:64px;margin:-32px 0 0 -32px;pointer-events:none;z-index:5;border:2px solid var(--red);border-radius:6px;transform:rotate(45deg)}
+#lock span{position:absolute;left:50%;top:100%;transform:rotate(-45deg) translate(-10px,14px);font-size:13px;font-weight:700;color:var(--red);white-space:nowrap}
+#hit{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 45%,rgba(255,40,20,.75));opacity:0;z-index:4}
+</style>
+<canvas id="c"></canvas>
+<div id="hit"></div>
+<svg id="xh" class="hide" viewBox="0 0 44 44"><circle cx="22" cy="22" r="13" fill="none" stroke="#fff6ea" stroke-width="2"/><path d="M22 2v10M22 32v10M2 22h10M32 22h10" stroke="#fff6ea" stroke-width="2"/><circle cx="22" cy="22" r="2" fill="#ff4a2e"/></svg>
+<div id="lock" class="hide"><span>鎖定</span></div>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;z-index:6;font-weight:700}
+.box{position:absolute;background:var(--panel);border:1px solid rgba(233,196,138,.35);border-radius:10px;padding:10px 14px;backdrop-filter:blur(4px)}
+#tl{left:14px;top:14px;width:220px}
+#tr{right:14px;top:14px;text-align:right}
+#bl{left:14px;bottom:14px;padding:8px}
+#br{right:14px;bottom:14px;display:flex;gap:10px;align-items:flex-end;pointer-events:auto}
+.lbl{font-size:13px;color:var(--sand);font-weight:400}
+.big{font-family:'Black Ops One',sans-serif;font-size:26px;line-height:1.1;color:var(--ink)}
+.bar{height:10px;border-radius:5px;background:rgba(255,255,255,.15);overflow:hidden;margin:3px 0 8px}
+.bar i{display:block;height:100%;width:100%;background:var(--teal);transition:width .2s}
+.row{display:flex;justify-content:space-between;gap:12px}
+#thr{width:16px;height:120px;border-radius:8px;background:rgba(255,255,255,.15);position:relative;overflow:hidden}
+#thr i{position:absolute;left:0;right:0;bottom:0;background:var(--sand)}
+.hb{pointer-events:auto;min-height:44px;min-width:44px;border:1px solid rgba(233,196,138,.5);background:var(--panel);border-radius:10px;padding:8px 14px}
+#mslBtn{background:rgba(255,74,46,.85);border-color:var(--red);font-weight:900}
+#msg{position:absolute;left:50%;top:18%;transform:translateX(-50%);text-align:center;font-size:22px;text-shadow:0 2px 10px #000;white-space:nowrap;transition:opacity .4s}
+#msg small{display:block;font-size:15px;font-weight:400;color:var(--sand)}
+#warn{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);color:var(--red);font-size:18px;text-shadow:0 2px 8px #000;white-space:nowrap}
+@media(max-width:600px){#tl{width:170px}.big{font-size:20px}#bl canvas{width:110px;height:110px}#msg{font-size:17px}}
+</style>
+<div id="hud" class="hide">
+  <div id="tl" class="box">
+    <div class="row lbl"><span>機體完整度</span><span id="hpT">100%</span></div>
+    <div class="bar"><i id="hpB"></i></div>
+    <div class="row"><div><div class="lbl">速度 km/h</div><div class="big" id="spd">0</div></div><div><div class="lbl">離地高度 m</div><div class="big" id="alt">0</div></div></div>
+  </div>
+  <div id="tr" class="box">
+    <div class="lbl">分數</div><div class="big" id="score">0</div>
+    <div class="lbl" style="margin-top:6px">第 <b id="wave">1</b> 波 · 剩餘目標 <b id="left">0</b></div>
+  </div>
+  <div id="bl" class="box"><canvas id="radar" width="150" height="150"></canvas></div>
+  <div id="br">
+    <div style="text-align:center"><div id="thr"><i></i></div><div class="lbl">油門</div></div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button class="hb" id="pauseBtn">暫停</button>
+      <button class="hb" id="muteBtn">音效：開</button>
+      <button class="hb" id="mslBtn">飛彈 × <span id="msl">8</span></button>
+    </div>
+  </div>
+  <div id="msg"></div>
+  <div id="warn"></div>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:16px;background:linear-gradient(180deg,rgba(42,20,18,.2),rgba(42,20,18,.92) 70%)}
+.card{width:min(640px,100%);text-align:center}
+h1{font-family:'Black Ops One',sans-serif;font-weight:400;font-size:clamp(44px,9vw,84px);line-height:1.02;margin:0;color:var(--sand);text-shadow:0 4px 0 #8c2f1c,0 10px 30px rgba(0,0,0,.6)}
+.sub{font-size:20px;font-weight:900;margin:6px 0 18px}
+.ctl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;text-align:left;margin:0 0 20px}
+.ctl div{background:var(--panel);border:1px solid rgba(233,196,138,.3);border-radius:10px;padding:10px 12px;font-size:15px}
+.ctl b{display:block;color:var(--teal);font-size:14px}
+.go{font-size:20px;font-weight:900;padding:14px 40px;min-height:52px;border-radius:12px;border:0;background:var(--red);box-shadow:0 6px 0 #8c2f1c}
+.go:active{transform:translateY(3px);box-shadow:0 3px 0 #8c2f1c}
+.note{font-size:13px;color:var(--sand);margin-top:14px;font-weight:400}
+@media(max-width:520px){.ctl{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div id="menu" class="ov"><div class="card">
+  <h1>雷鳶</h1>
+  <div class="sub">峽谷突擊 · 全滑鼠操控直升機任務</div>
+  <div class="ctl">
+    <div><b>移動滑鼠</b>準星往哪，機頭就轉向哪；往上爬升、往下俯衝</div>
+    <div><b>左鍵按住</b>30mm 機砲連射，朝準星方向射擊</div>
+    <div><b>右鍵</b>把準星靠近敵人即可鎖定，發射追蹤飛彈</div>
+    <div><b>滾輪</b>往上推加速、往下拉減速（看右下角油門）</div>
+  </div>
+  <button class="go" id="startBtn">開始任務</button>
+  <div class="note" id="loadNote">載入 3D 引擎中…</div>
+  <div class="note">任務：摧毀每一波的雷達站、防空砲塔與無人機。別撞到峽谷岩壁！按 Esc 或「暫停」可暫停。</div>
+</div></div>
+
+<div id="pause" class="ov hide"><div class="card">
+  <h1 style="font-size:56px">暫停</h1>
+  <p class="sub">稍作休息，引擎仍在怠速運轉</p>
+  <button class="go" id="resumeBtn">繼續任務</button>
+</div></div>
+
+<div id="over" class="ov hide"><div class="card">
+  <h1 style="font-size:56px">雷鳶墜毀</h1>
+  <p class="sub">撐到第 <span id="oWave">1</span> 波 · 總分 <span id="oScore">0</span></p>
+  <p class="note" id="oBest"></p>
+  <button class="go" id="againBtn">再飛一次</button>
+</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+if(!window.THREE){$('loadNote').textContent='3D 引擎載入失敗，請重新整理頁面。'}
+else{
+$('loadNote').textContent='準備就緒';
+const V3=THREE.Vector3,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),rnd=(a,b)=>a+Math.random()*(b-a);
+
+/* ---------- renderer & scene ---------- */
+const cv=$('c');
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();
+const FOG=0xe99a68;
+scene.fog=new THREE.Fog(FOG,350,2400);
+const cam=new THREE.PerspectiveCamera(65,1,1,7000);
+function resize(){R.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+
+scene.add(new THREE.HemisphereLight(0xffd2a8,0x5a2a20,.75));
+const sun=new THREE.DirectionalLight(0xffc48a,1.05);sun.position.set(-600,350,-300);scene.add(sun);
+
+/* sky dome */
+{const g=new THREE.SphereGeometry(5000,32,16),c=[],p=g.attributes.position;
+ const top=new THREE.Color(0x3b2a5a),mid=new THREE.Color(0xf08a5a),hor=new THREE.Color(FOG);
+ for(let i=0;i<p.count;i++){const y=p.getY(i)/5000,col=y>0.25?mid.clone().lerp(top,Math.min(1,(y-.25)/.6)):hor.clone().lerp(mid,clamp(y/.25,0,1));c.push(col.r,col.g,col.b)}
+ g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));
+ scene.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide,fog:false})));
+ const s=new THREE.Mesh(new THREE.CircleGeometry(160,32),new THREE.MeshBasicMaterial({color:0xffe2b0,fog:false}));
+ s.position.set(-3600,700,-2200);s.lookAt(0,0,0);scene.add(s)}
+
+/* ---------- terrain ---------- */
+function hash(x,z){const s=Math.sin(x*127.1+z*311.7)*43758.5453;return s-Math.floor(s)}
+function vn(x,z){const xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi,u=xf*xf*(3-2*xf),v=zf*zf*(3-2*zf);
+ const a=hash(xi,zi),b=hash(xi+1,zi),c=hash(xi,zi+1),d=hash(xi+1,zi+1);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+const WATER=-14;
+function hgt(x,z){let h=0,f=1/520,a=150;for(let i=0;i<4;i++){h+=vn(x*f+9,z*f+3)*a;f*=2.1;a*=.45}
+ const t=h/32;h=(Math.floor(t)+Math.pow(t%1,5))*32;
+ const cz=Math.sin(x/420)*260+Math.sin(x/170)*60,d=Math.abs(z-cz),k=clamp((d-40)/200,0,1);
+ return h*(.12+.88*k)-30}
+const ground=(x,z)=>Math.max(hgt(x,z),WATER);
+const SIZE=5200,SEG=220,LIM=2350;
+{const g=new THREE.PlaneGeometry(SIZE,SIZE,SEG,SEG);g.rotateX(-Math.PI/2);
+ const p=g.attributes.position,c=[],lo=new THREE.Color(0xe2b073),mi=new THREE.Color(0xc0653b),hi=new THREE.Color(0x7c3426),cap=new THREE.Color(0xd99a5c);
+ for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),y=hgt(x,z);p.setY(i,y);
+  const t=clamp((y+20)/170,0,1),fr=(y+30)%32/32;let col=t<.4?lo.clone().lerp(mi,t/.4):mi.clone().lerp(hi,(t-.4)/.6);
+  if(fr<.08&&y>0)col.lerp(cap,.6);col.multiplyScalar(.92+hash(x,z)*.12);c.push(col.r,col.g,col.b)}
+ g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));g.computeVertexNormals();
+ scene.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true})))}
+{const w=new THREE.Mesh(new THREE.PlaneGeometry(SIZE,SIZE),new THREE.MeshLambertMaterial({color:0x2f8f97}));w.rotation.x=-Math.PI/2;w.position.y=WATER;scene.add(w)}
+/* rock spires */
+{const g=new THREE.CylinderGeometry(6,14,1,5),m=new THREE.MeshLambertMaterial({color:0x9a4630,flatShading:true});
+ for(let i=0;i<140;i++){const x=rnd(-LIM,LIM),z=rnd(-LIM,LIM),y=hgt(x,z);if(y<0)continue;const h=rnd(30,90),r=new THREE.Mesh(g,m);r.scale.set(rnd(.6,1.4),h,rnd(.6,1.4));r.position.set(x,y+h/2-4,z);r.rotation.y=rnd(0,6);scene.add(r)}}
+
+/* ---------- player helicopter (original design) ---------- */
+function box(w,h,d,col,x=0,y=0,z=0){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:col,flatShading:true}));m.position.set(x,y,z);return m}
+const heli=new THREE.Group();heli.rotation.order='YXZ';
+const SAND=0xd9a24c,STRIPE=0xe2572b,TEAL=0x1f7d86,DARK=0x3a2a22;
+heli.add(box(3.2,2.6,8,SAND));
+{const n=new THREE.Mesh(new THREE.ConeGeometry(1.75,3.4,6),new THREE.MeshLambertMaterial({color:SAND,flatShading:true}));n.rotation.x=-Math.PI/2;n.position.z=-5.6;n.rotation.y=Math.PI/6;heli.add(n)}
+{const cp=new THREE.Mesh(new THREE.SphereGeometry(1.4,10,8),new THREE.MeshLambertMaterial({color:TEAL,flatShading:true}));cp.scale.set(1,.75,1.9);cp.position.set(0,1.25,-2.6);heli.add(cp)}
+heli.add(box(3.25,.5,6,STRIPE,0,-.3,.3));
+heli.add(box(.9,.9,8.5,SAND,0,.6,7.6));
+heli.add(box(.25,3,1.8,STRIPE,0,1.9,11.4));
+heli.add(box(4.2,.25,1.1,SAND,0,.6,11));
+heli.add(box(7,.3,1.5,DARK,0,-.3,.2));
+for(const s of[-1,1]){const pod=new THREE.Mesh(new THREE.CylinderGeometry(.45,.45,2.8,8),new THREE.MeshLambertMaterial({color:DARK}));pod.rotation.x=Math.PI/2;pod.position.set(s*3.3,-.75,0);heli.add(pod);
+ heli.add(box(.25,.25,6,DARK,s*1.4,-2,-.2));heli.add(box(.2,1,.2,DARK,s*1.4,-1.5,-1.8));heli.add(box(.2,1,.2,DARK,s*1.4,-1.5,1.6))}
+heli.add(box(.4,.5,1.4,DARK,0,-1.5,-4.6));
+heli.add(box(.7,1,.7,DARK,0,1.7,0));
+const rotor=new THREE.Group();rotor.position.y=2.3;heli.add(rotor);
+for(let i=0;i<4;i++){const b=box(15,.12,.7,0x2b2320);b.position.x=0;const g=new THREE.Group();g.rotation.y=i*Math.PI/2;b.position.x=7.5;g.add(b);rotor.add(g)}
+const trotor=new THREE.Group();trotor.position.set(.35,2.1,11.6);heli.add(trotor);
+trotor.add(box(.1,3.4,.35,0x2b2320));trotor.add(box(.1,.35,3.4,0x2b2320));
+scene.add(heli);
+
+/* ---------- enemy models ---------- */
+const mat=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true});
+const glow=new THREE.MeshBasicMaterial({color:0xff2a1a});
+function mkTurret(){const g=new THREE.Group();const b=new THREE.Mesh(new THREE.CylinderGeometry(5,6.5,3.5,8),mat(0x4a4a3c));b.position.y=1.7;g.add(b);
+ const top=new THREE.Group();top.position.y=4.2;const h=new THREE.Mesh(new THREE.SphereGeometry(3.2,10,6,0,Math.PI*2,0,Math.PI/2),mat(0x5d5c48));top.add(h);
+ const br=box(.7,.7,7,0x2a2a24,0,.8,-4);top.add(br);const br2=box(.7,.7,7,0x2a2a24,1.3,.8,-4);top.add(br2);
+ const l=new THREE.Mesh(new THREE.SphereGeometry(.6,6,4),glow);l.position.set(0,3,0);top.add(l);g.add(top);g.userData.top=top;return g}
+function mkRadar(){const g=new THREE.Group();g.add(box(5,14,5,0x55523f,0,7,0));g.add(box(8,1,8,0x3d3b2e,0,14,0));
+ const d=new THREE.Group();d.position.y=17;const dish=new THREE.Mesh(new THREE.SphereGeometry(6,14,8,0,Math.PI*2,0,Math.PI/3),new THREE.MeshLambertMaterial({color:0xcfd2c4,side:THREE.DoubleSide}));dish.rotation.x=Math.PI/2.4;d.add(dish);
+ const l=new THREE.Mesh(new THREE.SphereGeometry(.8,6,4),glow);l.position.y=3;d.add(l);g.add(d);g.userData.top=d;return g}
+function mkDrone(){const g=new THREE.Group();const b=new THREE.Mesh(new THREE.OctahedronGeometry(3.4),mat(0x3b3f44));b.scale.set(1.3,.45,1.3);g.add(b);
+ g.add(box(10,.3,1.2,0x2a2d31));const e=new THREE.Mesh(new THREE.SphereGeometry(.9,8,6),glow);e.position.set(0,-.4,-3);g.add(e);return g}
+
+/* ---------- state ---------- */
+const P={pos:new V3(),vel:new V3(),yaw:0,vy:0,speed:0,hp:100,msl:8,hitCd:0};
+let throttle=.45,state='menu',score=0,wave=1,enemies=[],pb=[],eb=[],missiles=[],fx=[],gunCd=0,waveTimer=0,lockT=null,best=0;
+try{best=+localStorage.getItem('thunderkite-best')||0}catch(e){}
+const fwd=new V3(),tmp=new V3(),tmp2=new V3();
+const mouse={x:0,y:0,px:innerWidth/2,py:innerHeight/2,l:false};
+
+/* ---------- audio ---------- */
+let AC,master,rotorG,nbuf,muted=false;
+function initAudio(){if(AC)return;try{AC=new(window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.gain.value=.5;master.connect(AC.destination);
+ const o=AC.createOscillator();o.type='sawtooth';o.frequency.value=48;const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=260;
+ rotorG=AC.createGain();rotorG.gain.value=0;const lfo=AC.createOscillator();lfo.type='square';lfo.frequency.value=12;const lg=AC.createGain();lg.gain.value=.05;
+ lfo.connect(lg);lg.connect(rotorG.gain);o.connect(lp);lp.connect(rotorG);rotorG.connect(master);o.start();lfo.start();rotorG.userData=lfo;
+ nbuf=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const d=nbuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}catch(e){AC=null}}
+function boom(dur,freq,vol){if(!AC||muted)return;const t=AC.currentTime,s=AC.createBufferSource();s.buffer=nbuf;const f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=freq;
+ const g=AC.createGain();g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(f);f.connect(g);g.connect(master);s.start(t);s.stop(t+dur)}
+function setRotor(v){if(rotorG)rotorG.gain.setTargetAtTime(muted?0:v,AC.currentTime,.2)}
+
+/* ---------- input ---------- */
+const dz=v=>Math.abs(v)<.06?0:(v-Math.sign(v)*.06)/.94;
+addEventListener('pointermove',e=>{mouse.px=e.clientX;mouse.py=e.clientY;mouse.x=e.clientX/innerWidth*2-1;mouse.y=e.clientY/innerHeight*2-1});
+cv.addEventListener('pointerdown',e=>{if(state!=='play')return;mouse.px=e.clientX;mouse.py=e.clientY;mouse.x=e.clientX/innerWidth*2-1;mouse.y=e.clientY/innerHeight*2-1;
+ if(e.button===0)mouse.l=true;else if(e.button===2)fireMissile()});
+addEventListener('pointerup',e=>{if(e.button===0)mouse.l=false});
+addEventListener('pointercancel',()=>mouse.l=false);
+addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('wheel',e=>{if(state==='play')throttle=clamp(throttle-e.deltaY*.0009,0,1)},{passive:true});
+addEventListener('keydown',e=>{if(e.key==='Escape'||e.key==='p'||e.key==='P'){if(state==='play')pause();else if(state==='pause')resume()}});
+addEventListener('blur',()=>{mouse.l=false;if(state==='play')pause()});
+
+/* ---------- game flow ---------- */
+function show(id,on){$(id).classList.toggle('hide',!on)}
+function reset(){for(const e of enemies)scene.remove(e.m);for(const a of[pb,eb,missiles])for(const b of a)scene.remove(b.m);for(const f of fx)scene.remove(f.m);
+ enemies=[];pb=[];eb=[];missiles=[];fx=[];score=0;wave=1;throttle=.45;
+ P.pos.set(-1800,0,Math.sin(-1800/420)*260+Math.sin(-1800/170)*60);P.pos.y=ground(P.pos.x,P.pos.z)+70;P.yaw=-Math.PI/2;P.vy=0;P.speed=60;P.hp=100;P.msl=8;
+ spawnWave()}
+function spawnWave(){const n=wave,list=[['radar',2+Math.floor(n/2)],['aa',2+n],['drone',1+n]];
+ for(const[t,c]of list)for(let i=0;i<c;i++){let x,z,tries=0;do{x=rnd(-LIM+150,LIM-150);z=rnd(-LIM+150,LIM-150);tries++}while((Math.hypot(x-P.pos.x,z-P.pos.z)<600||(t!=='drone'&&hgt(x,z)<WATER+2))&&tries<60);
+  const m=t==='aa'?mkTurret():t==='radar'?mkRadar():mkDrone(),y=ground(x,z);
+  const e={t,m,hp:t==='radar'?6:t==='aa'?4:3,r:t==='radar'?11:t==='aa'?8:7,cd:rnd(1,3),pos:new V3(x,y,z),cx:x,cz:z,ang:rnd(0,6),rad:rnd(120,260),alt:rnd(60,140),sp:rnd(.25,.45)*(Math.random()<.5?-1:1)};
+  if(t==='drone')e.pos.y=y+e.alt;m.position.copy(e.pos);scene.add(m);enemies.push(e)}
+ flash(`第 ${wave} 波`,'摧毀所有雷達站、防空砲塔與無人機',3.2)}
+let msgT=0;function flash(a,b,t){$('msg').innerHTML=a+(b?`<small>${b}</small>`:'');$('msg').style.opacity=1;msgT=t}
+function start(){initAudio();if(AC&&AC.state==='suspended')AC.resume();reset();state='play';document.body.classList.add('playing');show('menu',0);show('over',0);show('hud',1);show('xh',1);setRotor(.08)}
+function pause(){state='pause';mouse.l=false;show('pause',1);document.body.classList.remove('playing');show('xh',0);show('lock',0);setRotor(.02)}
+function resume(){state='play';show('pause',0);document.body.classList.add('playing');show('xh',1);setRotor(.08)}
+function gameOver(){state='over';mouse.l=false;explode(P.pos,3);heli.visible=false;setRotor(0);
+ if(score>best){best=score;try{localStorage.setItem('thunderkite-best',best)}catch(e){}}
+ setTimeout(()=>{$('oWave').textContent=wave;$('oScore').textContent=score;$('oBest').textContent='最佳紀錄：'+best;show('over',1);show('hud',0);show('xh',0);show('lock',0);document.body.classList.remove('playing')},1600)}
+$('startBtn').onclick=start;$('againBtn').onclick=()=>{heli.visible=true;start()};$('resumeBtn').onclick=resume;$('pauseBtn').onclick=pause;
+$('mslBtn').onclick=()=>{if(state==='play')fireMissile()};
+$('muteBtn').onclick=()=>{muted=!muted;$('muteBtn').textContent='音效：'+(muted?'關':'開');if(master)master.gain.value=muted?0:.5};
+
+/* ---------- weapons & fx ---------- */
+const bGeo=new THREE.BoxGeometry(.35,.35,5),bMat=new THREE.MeshBasicMaterial({color:0xfff2a0});
+const ebGeo=new THREE.SphereGeometry(1.3,8,6),ebMat=new THREE.MeshBasicMaterial({color:0xff3b22});
+const mGeo=new THREE.CylinderGeometry(.35,.35,3,6);mGeo.rotateX(Math.PI/2);const mMat=new THREE.MeshLambertMaterial({color:0xf1ede0});
+const puffGeo=new THREE.SphereGeometry(1,6,4),puffMat=new THREE.MeshLambertMaterial({color:0xd8cfc4,flatShading:true});
+const debGeo=new THREE.BoxGeometry(1,1,1),debMat=new THREE.MeshLambertMaterial({color:0x2a2420});
+const ray=new THREE.Raycaster();
+function aimPoint(){ray.setFromCamera({x:mouse.x,y:-mouse.y},cam);return ray.ray.at(650,new V3())}
+function fireGun(){const g=heli.localToWorld(new V3(0,-1.6,-5.5)),dir=aimPoint().sub(g).normalize();
+ const m=new THREE.Mesh(bGeo,bMat);m.position.copy(g);m.lookAt(tmp.copy(g).add(dir));scene.add(m);
+ pb.push({m,v:dir.multiplyScalar(720).addScaledVector(P.vel,1),life:1.5});boom(.08,1800,.12)}
+function fireMissile(){if(P.msl<=0){flash('飛彈已用完','繼續用機砲，下一波會補給',1.5);return}
+ P.msl--;const side=P.msl%2?3.3:-3.3,p=heli.localToWorld(new V3(side,-.8,-1));const m=new THREE.Mesh(mGeo,mMat);m.position.copy(p);scene.add(m);
+ const dir=lockT?tmp.copy(lockT.pos).sub(p).normalize():aimPoint().sub(p).normalize();
+ missiles.push({m,v:fwd.clone().multiplyScalar(P.speed).addScaledVector(dir,30),tgt:lockT,dir:dir.clone(),life:6,puff:0});boom(.5,600,.3)}
+function puff(pos,s,life,mt=puffMat){const m=new THREE.Mesh(puffGeo,mt);m.position.copy(pos);m.scale.setScalar(s);scene.add(m);fx.push({m,life,max:life,s,k:'puff'})}
+function explode(pos,big=1){const mm=new THREE.MeshBasicMaterial({color:0xffb347,transparent:true});const m=new THREE.Mesh(puffGeo,mm);m.position.copy(pos);scene.add(m);fx.push({m,life:.7,max:.7,s:8*big,k:'fire'});
+ for(let i=0;i<10*big;i++){const d=new THREE.Mesh(debGeo,debMat);d.position.copy(pos);d.scale.setScalar(rnd(.6,1.8));scene.add(d);fx.push({m:d,life:rnd(1,1.8),max:2,k:'deb',v:new V3(rnd(-40,40),rnd(20,70),rnd(-40,40))})}
+ for(let i=0;i<4*big;i++)puff(tmp.copy(pos).add(new V3(rnd(-4,4),rnd(0,6),rnd(-4,4))),rnd(3,6),rnd(1.2,2.2));
+ boom(.9*big,400,.5)}
+function damageEnemy(e,d){e.hp-=d;if(e.hp<=0&&!e.dead){e.dead=true;explode(e.pos,e.t==='radar'?2:1);scene.remove(e.m);
+ score+=e.t==='radar'?300:e.t==='aa'?200:250;if(lockT===e)lockT=null}}
+function hurt(d){if(state!=='play')return;P.hp-=d;$('hit').style.opacity=.9;boom(.25,900,.25);if(P.hp<=0){P.hp=0;gameOver()}}
+
+/* ---------- radar ---------- */
+const rc=$('radar').getContext('2d');
+function drawRadar(){const W=150,c=W/2,s=c/1500;rc.clearRect(0,0,W,W);rc.fillStyle='rgba(20,40,40,.55)';rc.beginPath();rc.arc(c,c,c-1,0,7);rc.fill();
+ rc.strokeStyle='rgba(56,198,201,.45)';rc.lineWidth=1;for(const r of[c/3,c*2/3,c-1]){rc.beginPath();rc.arc(c,c,r,0,7);rc.stroke()}
+ const rx=Math.cos(P.yaw),rz=-Math.sin(P.yaw),fx_=-Math.sin(P.yaw),fz=-Math.cos(P.yaw);
+ for(const e of enemies){if(e.dead)continue;const dx=e.pos.x-P.pos.x,dz=e.pos.z-P.pos.z;let x=(dx*rx+dz*rz)*s,y=-(dx*fx_+dz*fz)*s;const L=Math.hypot(x,y);if(L>c-5){x*=(c-5)/L;y*=(c-5)/L}
+  rc.fillStyle=e.t==='radar'?'#ffd24a':e.t==='drone'?'#ff8a5a':'#ff3b22';rc.beginPath();rc.arc(c+x,c+y,e.t==='radar'?4:3,0,7);rc.fill()}
+ rc.fillStyle='#38c6c9';rc.beginPath();rc.moveTo(c,c-7);rc.lineTo(c-5,c+5);rc.lineTo(c+5,c+5);rc.fill()}
+
+/* ---------- main loop ---------- */
+const clock=new THREE.Clock();let menuT=0,hudT=0;
+function update(dt){
+ const sx=dz(mouse.x),sy=dz(mouse.y);
+ P.yaw-=sx*1.45*dt;
+ P.vy+=(-sy*55-P.vy)*Math.min(1,dt*3);
+ P.speed+=((22+throttle*118)-P.speed)*Math.min(1,dt*1.4);
+ fwd.set(-Math.sin(P.yaw),0,-Math.cos(P.yaw));
+ P.vel.copy(fwd).multiplyScalar(P.speed);P.vel.y=P.vy;
+ P.pos.addScaledVector(P.vel,dt);
+ const r=Math.hypot(P.pos.x,P.pos.z);$('warn').textContent='';
+ if(r>LIM){P.pos.x*=LIM/r;P.pos.z*=LIM/r;$('warn').textContent='已到作戰區邊界，請轉向返回'}else if(r>LIM-250)$('warn').textContent='接近作戰區邊界';
+ const g=ground(P.pos.x,P.pos.z);P.hitCd-=dt;
+ if(P.pos.y<g+3.5){P.pos.y=g+3.5;P.vy=25;if(P.hitCd<=0){P.hitCd=.8;hurt(18);explode(tmp2.copy(P.pos).setY(g+1),.5);flash('撞擊地形！','拉高機頭——把滑鼠往上移',1.6)}}
+ else if(P.pos.y<g+14)$('warn').textContent='高度過低！';
+ if(P.pos.y>750){P.pos.y=750;P.vy=Math.min(P.vy,0)}
+ heli.position.copy(P.pos);heli.rotation.y=P.yaw;
+ heli.rotation.x+=((-(P.speed/140)*.28+sy*.25)-heli.rotation.x)*Math.min(1,dt*4);
+ heli.rotation.z+=((-sx*.65)-heli.rotation.z)*Math.min(1,dt*4);
+ /* guns */
+ gunCd-=dt;if(mouse.l&&gunCd<=0){gunCd=.075;fireGun()}
+ for(let i=pb.length-1;i>=0;i--){const b=pb[i];b.life-=dt;b.m.position.addScaledVector(b.v,dt);const p=b.m.position;let hit=false;
+  for(const e of enemies){if(e.dead)continue;if(p.distanceTo(e.pos.clone().setY(e.pos.y+(e.t==='drone'?0:5)))<e.r){damageEnemy(e,1);hit=true;puff(p,1.5,.3);break}}
+  if(!hit&&p.y<ground(p.x,p.z)){hit=true;puff(p,2,.5)}
+  if(hit||b.life<=0){scene.remove(b.m);pb.splice(i,1)}}
+ /* missiles */
+ for(let i=missiles.length-1;i>=0;i--){const m=missiles[i];m.life-=dt;const sp=Math.min(340,m.v.length()+260*dt);
+  let want=m.dir;if(m.tgt&&!m.tgt.dead){want=tmp.copy(m.tgt.pos).setY(m.tgt.pos.y+(m.tgt.t==='drone'?0:5)).sub(m.m.position).normalize()}
+  m.v.normalize().lerp(want,Math.min(1,dt*5)).normalize().multiplyScalar(sp);m.m.position.addScaledVector(m.v,dt);m.m.lookAt(tmp2.copy(m.m.position).add(m.v));
+  m.puff-=dt;if(m.puff<=0){m.puff=.025;puff(m.m.position,1.2,.9)}
+  const p=m.m.position;let hit=false;
+  for(const e of enemies){if(e.dead)continue;if(p.distanceTo(e.pos.clone().setY(e.pos.y+(e.t==='drone'?0:5)))<e.r+3){damageEnemy(e,99);hit=true;break}}
+  if(!hit&&p.y<ground(p.x,p.z)){hit=true;explode(p,.6)}
+  if(hit||m.life<=0){scene.remove(m.m);missiles.splice(i,1)}}
+ /* enemies */
+ const diff=Math.pow(.9,wave-1);
+ for(const e of enemies){if(e.dead)continue;
+  if(e.t==='drone'){e.ang+=e.sp*dt;e.pos.set(e.cx+Math.cos(e.ang)*e.rad,0,e.cz+Math.sin(e.ang)*e.rad);e.pos.y=ground(e.pos.x,e.pos.z)+e.alt+Math.sin(e.ang*3)*8;e.m.position.copy(e.pos);e.m.rotation.y=-e.ang+(e.sp>0?Math.PI:0);e.m.lookAt(P.pos.x,e.pos.y,P.pos.z)}
+  else if(e.t==='radar')e.m.userData.top.rotation.y+=dt*1.2;
+  else{const top=e.m.userData.top;top.rotation.y=Math.atan2(-(P.pos.x-e.pos.x),-(P.pos.z-e.pos.z))}
+  if(e.t==='radar')continue;
+  const d=e.pos.distanceTo(P.pos),rng=e.t==='aa'?750:600;e.cd-=dt;
+  if(d<rng&&e.cd<=0){e.cd=rnd(1.4,2.4)*diff+.4;const s=e.t==='aa'?e.pos.clone().setY(e.pos.y+7):e.pos.clone(),spd=230;
+   const lead=P.pos.clone().addScaledVector(P.vel,d/spd*.7).add(new V3(rnd(-6,6),rnd(-4,4),rnd(-6,6)));
+   const v=lead.sub(s).normalize().multiplyScalar(spd);const m=new THREE.Mesh(ebGeo,ebMat);m.position.copy(s);scene.add(m);eb.push({m,v,life:4});if(d<400)boom(.12,500,.08)}}
+ for(let i=eb.length-1;i>=0;i--){const b=eb[i];b.life-=dt;b.m.position.addScaledVector(b.v,dt);const p=b.m.position;let hit=false;
+  if(p.distanceTo(P.pos)<5.5){hit=true;hurt(7)}else if(p.y<ground(p.x,p.z))hit=true;
+  if(hit||b.life<=0){scene.remove(b.m);eb.splice(i,1)}}
+ const alive=enemies.filter(e=>!e.dead).length;
+ if(alive===0&&state==='play'){if(waveTimer<=0){waveTimer=3.5;score+=500*wave;flash(`第 ${wave} 波 清除！`,`獎勵 +${500*wave} · 機體修復、飛彈補給`,3.2)}
+  waveTimer-=dt;if(waveTimer<=0){for(const e of enemies)scene.remove(e.m);enemies=[];wave++;P.hp=Math.min(100,P.hp+35);P.msl=8;spawnWave()}}
+ /* lock-on */
+ lockT=null;let bestD=120;
+ for(const e of enemies){if(e.dead)continue;const d=e.pos.distanceTo(P.pos);if(d>1400)continue;const sp=tmp.copy(e.pos).setY(e.pos.y+(e.t==='drone'?0:5)).project(cam);if(sp.z>1)continue;
+  const x=(sp.x+1)/2*innerWidth,y=(1-sp.y)/2*innerHeight,dd=Math.hypot(x-mouse.px,y-mouse.py);if(dd<bestD){bestD=dd;lockT=e;e.sx=x;e.sy=y}}
+ if(lockT){show('lock',1);$('lock').style.transform=`translate(${lockT.sx}px,${lockT.sy}px) rotate(45deg)`}else show('lock',0);
+ /* hud */
+ hudT-=dt;if(hudT<=0){hudT=.1;$('hpB').style.width=P.hp+'%';$('hpB').style.background=P.hp>50?'#38c6c9':P.hp>25?'#ffb347':'#ff4a2e';$('hpT').textContent=Math.round(P.hp)+'%';
+  $('spd').textContent=Math.round(P.speed*3.6);$('alt').textContent=Math.max(0,Math.round(P.pos.y-g));$('score').textContent=score;$('wave').textContent=wave;$('left').textContent=alive;$('msl').textContent=P.msl;
+  document.querySelector('#thr i').style.height=throttle*100+'%';drawRadar()}
+}
+function updateFx(dt){for(let i=fx.length-1;i>=0;i--){const f=fx[i];f.life-=dt;const k=Math.max(0,f.life/f.max);
+  if(f.k==='puff')f.m.scale.setScalar(f.s*(.4+k*.8)*(k>.1?1:k*10));
+  else if(f.k==='fire'){f.m.scale.setScalar(f.s*(1.6-k));f.m.material.opacity=k}
+  else{f.v.y-=60*dt;f.m.position.addScaledVector(f.v,dt);f.m.rotation.x+=dt*6;f.m.rotation.y+=dt*4}
+  if(f.life<=0){scene.remove(f.m);if(f.k==='fire')f.m.material.dispose();fx.splice(i,1)}}}
+function camFollow(dt){const back=tmp.copy(fwd).multiplyScalar(-40);back.y=13;const tgt=tmp2.copy(P.pos).add(back);
+ const tg=ground(tgt.x,tgt.z)+6;if(tgt.y<tg)tgt.y=tg;cam.position.lerp(tgt,1-Math.exp(-dt*4.5));
+ cam.lookAt(P.pos.x+fwd.x*30,P.pos.y+2,P.pos.z+fwd.z*30)}
+function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),.05);
+ rotor.rotation.y+=dt*(state==='over'?0:28);trotor.rotation.x+=dt*40;
+ if(state==='menu'){menuT+=dt*.25;P.pos.set(0,ground(0,0)+60+Math.sin(menuT*2)*3,0);heli.position.copy(P.pos);heli.rotation.set(0,menuT*.5,0);
+  cam.position.set(Math.sin(menuT)*48,P.pos.y+10,Math.cos(menuT)*48);cam.lookAt(P.pos.x,P.pos.y+4,P.pos.z)}
+ else if(state==='play'){update(dt);camFollow(dt)}
+ else if(state==='over')camFollow(dt*.3);
+ if(state!=='pause')updateFx(dt);
+ msgT-=dt;if(msgT<=0)$('msg').style.opacity=0;
+ const h=$('hit');h.style.opacity=Math.max(0,(+h.style.opacity||0)-dt*2);
+ $('xh').style.transform=`translate(${mouse.px}px,${mouse.py}px)`;
+ R.render(scene,cam)}
+loop();
+}}
+</script>
+</body></html>
